@@ -1,0 +1,31 @@
+# --- Echte Konfiguration mit API-Keys NIEMALS committen ---
+config.env
+*.env
+!config.env.example
+.env
+.env.*
+*.bak
+
+# --- Logs ---
+*.log
+logs/
+
+# --- State-Dateien (bereits gemeldete IPs) ---
+abuseipdb_seen.json
+abuseipdb_seen.json.tmp
+*_seen.json
+*.tmp
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- Editor / OS ---
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
