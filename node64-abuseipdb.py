@@ -119,6 +119,7 @@ SERVICE_ALIASES = {
     "database": "db",
     "voip": "sip",
     "mqtt": "iot",
+    "adb": "iot",
     "upnp": "iot",
     "tr069": "iot",
     "tr-069": "iot",
@@ -246,9 +247,12 @@ def load_config(config_path, force_dry_run=False):
 # ---------------------------------------------------------------------------
 
 SSL_CONTEXT = ssl.create_default_context()
+# Node64 läuft lokal und nutzt bei HTTPS oft ein selbstsigniertes Zertifikat.
+# Für AbuseIPDB wird das Zertifikat dagegen immer geprüft.
+SSL_CONTEXT_LOCAL = ssl._create_unverified_context()
 
 
-def http_request(url, timeout, headers=None, data=None, method="GET"):
+def http_request(url, timeout, headers=None, data=None, method="GET", verify_ssl=True):
     """Führt einen HTTP-Request aus. Gibt (status, body_text, headers) zurück.
 
     status ist None, wenn keine Verbindung zustande kam.
@@ -256,7 +260,7 @@ def http_request(url, timeout, headers=None, data=None, method="GET"):
     req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
     kwargs = {"timeout": timeout}
     if url.lower().startswith("https://"):
-        kwargs["context"] = SSL_CONTEXT
+        kwargs["context"] = SSL_CONTEXT if verify_ssl else SSL_CONTEXT_LOCAL
     try:
         with urllib.request.urlopen(req, **kwargs) as resp:
             body = resp.read().decode("utf-8", "replace")
@@ -295,7 +299,7 @@ def fetch_events(cfg):
         "Accept": "application/json",
         "User-Agent": USER_AGENT,
     }
-    status, body, _ = http_request(cfg["node64_url"], cfg["timeout"], headers=headers)
+    status, body, _ = http_request(cfg["node64_url"], cfg["timeout"], headers=headers, verify_ssl=False)
     if status is None:
         raise RuntimeError("Node64 nicht erreichbar ({}): {}".format(cfg["node64_url"], body))
     if status in (401, 403):
@@ -378,7 +382,7 @@ def normalize_kind(kind):
     compact = k.replace("-", "").replace("_", "").replace(" ", "")
     if any(word in compact for word in ("brute", "login", "auth", "credential", "password")):
         return "bruteforce"
-    if any(word in compact for word in ("exploit", "rce", "inject", "shell", "payload", "malware", "attack")):
+    if any(word in compact for word in ("exploit", "inject", "shell", "payload", "malware", "attack")):
         return "exploit"
     if "scan" in compact:
         return "scan"
@@ -388,30 +392,49 @@ def normalize_kind(kind):
 
 
 def is_scan(kind):
-    """True für Scans/Probes und unbekannte Ereignisse (alles außer Bruteforce/Exploit)."""
-    return normalize_kind(kind) not in ("bruteforce", "exploit")
+    """True für Port-Scans und Probes."""
+    return normalize_kind(kind) in ("scan", "probe")
 
 
 def get_categories(kind, service):
     """Liefert eine sortierte Liste von AbuseIPDB-Kategorien.
 
-    1. Exakter Treffer in CATEGORY_MAP ("<service>:<art>").
-    2. Sonst Fallback anhand der Angriffsart, ergänzt um dienstspezifische
+    Honeypot64 liefert im Feld "kind" meist schon "<dienst>:<art>",
+    z. B. "ssh:bruteforce" oder "http:scan".
+
+    1. kind steht direkt in CATEGORY_MAP          -> diese Kategorien
+    2. "<service>:<art>" (normalisiert) in der Map -> diese Kategorien
+    3. Fallback anhand der Angriffsart, ergänzt um dienstspezifische
        Kategorien – so werden auch neue/unbekannte Angriffe sinnvoll gemeldet.
     """
-    k = normalize_kind(kind)
-    s = normalize_service(service)
-
-    mapped = CATEGORY_MAP.get("{}:{}".format(s, k))
+    raw_kind = str(kind or "").strip().lower()
+    mapped = CATEGORY_MAP.get(raw_kind)
     if mapped:
         return sorted(set(mapped))
+
+    # "dienst:art" im kind-Feld zerlegen, falls service fehlt/abweicht
+    kind_service, _, kind_type = raw_kind.rpartition(":")
+    k = normalize_kind(kind_type or raw_kind)
+    s = normalize_service(service)
+    if s == "generic" and kind_service:
+        s = normalize_service(kind_service)
+
+    for candidate in ("{}:{}".format(s, k), "{}:{}".format(normalize_service(kind_service), k)):
+        mapped = CATEGORY_MAP.get(candidate)
+        if mapped:
+            return sorted(set(mapped))
 
     if k == "bruteforce":
         cats = {CAT_BRUTE_FORCE}
     elif k == "exploit":
         cats = {CAT_HACKING}
-    else:  # scan, probe, unbekannt
+    elif k in ("scan", "probe"):
         cats = {CAT_PORT_SCAN}
+    else:  # unbekannte Angriffsart: allgemeiner Fallback
+        cats = {CAT_PORT_SCAN, CAT_HACKING}
+
+    if "iot" in raw_kind:
+        cats.add(CAT_IOT_TARGETED)
 
     if s == "ssh":
         cats.add(CAT_SSH)
@@ -513,7 +536,8 @@ def run(cfg):
     stats = {"events": len(events), "reported": 0, "cooldown": 0, "filtered": 0,
              "invalid": 0, "rejected": 0, "errors": 0}
     handled_ips = set()
-    attempts = 0
+    attempts = 0  # API-Aufrufe (für die Pause)
+    sent = 0      # erfolgreiche Meldungen (zählt für MAX_PER_RUN)
     stop_reason = ""
 
     if cfg["dry_run"]:
@@ -521,7 +545,7 @@ def run(cfg):
 
     try:
         for ev in events:
-            if attempts >= cfg["max_per_run"]:
+            if sent >= cfg["max_per_run"]:
                 stop_reason = "MAX_PER_RUN ({}) erreicht".format(cfg["max_per_run"])
                 break
             if not isinstance(ev, dict):
@@ -535,7 +559,7 @@ def run(cfg):
             if ip in handled_ips:
                 continue
 
-            kind = str(first_value(ev, "kind", "type", "event_type", "attack", "event") or "unknown")
+            kind = str(first_value(ev, "kind", "type", "category", "event_type", "attack", "event") or "unknown")
             service = str(first_value(ev, "service", "proto", "protocol", "module") or "unknown")
             port = str(first_value(ev, "port", "dst_port", "dest_port", "dport", "local_port") or "?")
 
@@ -562,6 +586,7 @@ def run(cfg):
 
             if cfg["dry_run"]:
                 log("DRY", "{} -> \"{}\"".format(info, comment))
+                sent += 1
                 continue
 
             if attempts > 1:
@@ -572,6 +597,7 @@ def run(cfg):
             if status == 200:
                 state[ip] = time.time()
                 stats["reported"] += 1
+                sent += 1
                 remaining = headers.get("X-RateLimit-Remaining") if headers else None
                 extra = " (Rest heute: {})".format(remaining) if remaining is not None else ""
                 log("OK", "{} HTTP 200{}".format(info, extra))
@@ -597,10 +623,13 @@ def run(cfg):
                 stop_reason = "AbuseIPDB lehnt den API-Key ab"
                 break
             else:
-                # Netzwerkfehler / 5xx: nicht markieren, beim nächsten Lauf erneut versuchen.
+                # Netzwerkfehler / 5xx: nicht markieren, Lauf beenden und beim nächsten
+                # Lauf erneut versuchen (vermeidet viele Timeouts hintereinander).
                 stats["errors"] += 1
                 code = "HTTP {}".format(status) if status is not None else "keine Verbindung"
                 log("ERROR", "{} {} {}".format(info, code, api_error_detail(body or "")))
+                stop_reason = "AbuseIPDB nicht erreichbar - nächster Versuch beim nächsten Lauf"
+                break
     finally:
         if not cfg["dry_run"]:
             save_state(cfg["state_file"], state)

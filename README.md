@@ -1,3 +1,15 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://ipv64.net/img/node64/node64_dark.svg">
+    <img src="https://ipv64.net/img/node64/node64.svg" alt="Node64" height="60">
+  </picture>
+  &nbsp;&nbsp;&nbsp;
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://ipv64.net/img/node64/honeypot64_dark.svg">
+    <img src="https://ipv64.net/img/node64/honeypot64.svg" alt="Honeypot64" height="60">
+  </picture>
+</p>
+
 # node64-to-abuseipdb
 
 **Automatischer AbuseIPDB-Reporter für Node64 / Honeypot64 von [ipv64.net](https://ipv64.net)**
@@ -5,7 +17,7 @@
 Du betreibst einen **Node64** mit aktivem **Honeypot64**-Modul von **ipv64.net**? Dann meldet dieses kleine Python-Skript die Angreifer, die in deinem Honeypot landen, automatisch an [AbuseIPDB](https://www.abuseipdb.com). Mit passenden Kategorien, ohne doppelte Meldungen und ohne dass du dein API-Tageslimit sprengst.
 
 ```
-2026-12-06 17:05:01 [fra1] OK    203.0.113.45 typ=bruteforce dienst=ssh/22 kat=18,22 HTTP 200 (Rest heute: 873)
+2026-12-06 17:05:01 [fra1] OK    203.0.113.45 typ=ssh:bruteforce dienst=ssh/22 kat=18,22 HTTP 200 (Rest heute: 873)
 ```
 
 ---
@@ -171,9 +183,9 @@ Beispielausgabe:
 
 ```
 2026-12-06 17:00:12 [fra1] INFO  DRY-RUN aktiv - es wird nichts an AbuseIPDB gesendet
-2026-12-06 17:00:12 [fra1] DRY   203.0.113.45 typ=bruteforce dienst=ssh/22 kat=18,22 -> "Honeypot64-fra1 (ssh/22): bruteforce"
-2026-12-06 17:00:12 [fra1] DRY   198.51.100.7 typ=scan dienst=http/80 kat=14,21 -> "Honeypot64-fra1 (http/80): scan"
-2026-12-06 17:00:12 [fra1] DRY   192.0.2.99 typ=bruteforce dienst=telnet/23 kat=18,23 -> "Honeypot64-fra1 (telnet/23): bruteforce"
+2026-12-06 17:00:12 [fra1] DRY   203.0.113.45 typ=ssh:bruteforce dienst=ssh/22 kat=18,22 -> "Honeypot64-fra1 (ssh/22): ssh:bruteforce"
+2026-12-06 17:00:12 [fra1] DRY   198.51.100.7 typ=http:scan dienst=http/80 kat=14,21 -> "Honeypot64-fra1 (http/80): http:scan"
+2026-12-06 17:00:12 [fra1] DRY   192.0.2.99 typ=telnet:bruteforce dienst=telnet/23 kat=18,23 -> "Honeypot64-fra1 (telnet/23): telnet:bruteforce"
 2026-12-06 17:00:12 [fra1] INFO  Fertig: 57 Events, 0 gemeldet, 0 im Cooldown, 0 gefiltert, 2 ungültig/privat, 0 abgelehnt, 0 Fehler - MAX_PER_RUN (3) erreicht
 ```
 
@@ -186,15 +198,15 @@ sudo python3 /usr/local/bin/node64-abuseipdb.py
 Beispiel einer erfolgreichen Ausgabe:
 
 ```
-2026-12-06 17:01:03 [fra1] OK    203.0.113.45 typ=bruteforce dienst=ssh/22 kat=18,22 HTTP 200 (Rest heute: 997)
-2026-12-06 17:01:04 [fra1] OK    198.51.100.7 typ=scan dienst=http/80 kat=14,21 HTTP 200 (Rest heute: 996)
-2026-12-06 17:01:04 [fra1] SKIP  192.0.2.99 typ=bruteforce dienst=telnet/23 kat=18,23 HTTP 429 You can only report the same IP address (`192.0.2.99`) once in 15 minutes.
+2026-12-06 17:01:03 [fra1] OK    203.0.113.45 typ=ssh:bruteforce dienst=ssh/22 kat=18,22 HTTP 200 (Rest heute: 997)
+2026-12-06 17:01:04 [fra1] OK    198.51.100.7 typ=http:scan dienst=http/80 kat=14,21 HTTP 200 (Rest heute: 996)
+2026-12-06 17:01:04 [fra1] SKIP  192.0.2.99 typ=telnet:bruteforce dienst=telnet/23 kat=18,23 HTTP 429 You can only report the same IP address (`192.0.2.99`) once in 15 minutes.
 2026-12-06 17:01:04 [fra1] INFO  Fertig: 57 Events, 2 gemeldet, 0 im Cooldown, 0 gefiltert, 2 ungültig/privat, 1 abgelehnt, 0 Fehler - MAX_PER_RUN (3) erreicht
 ```
 
 Deine Meldungen siehst du anschließend auf AbuseIPDB unter **Account → Reports**.
 
-> Die Werte in `typ=` und `dienst=` kommen direkt aus deinem Honeypot64 und können je nach Node64-Version etwas anders heißen. Die Kategorisierung kommt mit verschiedenen Schreibweisen zurecht.
+> Die Werte in `typ=` und `dienst=` kommen direkt aus deinem Honeypot64. Honeypot64 liefert den Typ im Format `dienst:art` (z. B. `ssh:bruteforce`). Die Kategorisierung kommt aber auch mit anderen Schreibweisen zurecht.
 
 ---
 
@@ -287,7 +299,7 @@ Alle Werte stehen in `/etc/node64-abuseipdb/config.env`. Jeder Wert kann zusätz
 | `REPORT_SCANS` | `true` | `true` = alles melden, `false` = nur Bruteforce & Exploits |
 | `EXCLUDE_KEYWORDS` | *(leer)* | Kommagetrennte Wörter. Passende Events werden **nicht** gemeldet. |
 | `COOLDOWN_SECONDS` | `21600` | Sperrzeit pro IP nach einer Meldung (6 h) |
-| `MAX_PER_RUN` | `3` | Max. Meldungen pro Skript-Lauf |
+| `MAX_PER_RUN` | `3` | Max. erfolgreiche Meldungen pro Skript-Lauf (`HTTP 429` zählt nicht mit) |
 | `STATE_FILE` | `/var/tmp/abuseipdb_seen.json` | Speichert, welche IP wann gemeldet wurde |
 | `REQUEST_TIMEOUT` | `15` | Timeout für HTTP-Anfragen in Sekunden |
 | `DRY_RUN` | `false` | `true` = Testmodus, nichts wird gesendet |
@@ -298,7 +310,7 @@ Alle Werte stehen in `/etc/node64-abuseipdb/config.env`. Jeder Wert kann zusätz
 Honeypot64-{NODE_NAME} ({service}/{port}): {kind}
 ```
 
-z. B. `Honeypot64-fra1 (ssh/22): bruteforce`
+z. B. `Honeypot64-fra1 (ssh/22): ssh:bruteforce`
 
 **Ausschlussliste:** Standardmäßig wird **nichts** herausgefiltert. Möchtest du z. B. SIP-Rauschen oder eine bestimmte IP ignorieren:
 
@@ -318,7 +330,7 @@ python3 /usr/local/bin/node64-abuseipdb.py --config /pfad/zur/config.env
 
 ## Kategorien
 
-Jedes Event wird anhand von **Dienst** (`service`) und **Angriffsart** (`kind`) einer oder mehreren [AbuseIPDB-Kategorien](https://www.abuseipdb.com/categories) zugeordnet:
+Honeypot64 liefert im Feld `kind` direkt den Angriffstyp im Format `dienst:art`, z. B. `ssh:bruteforce`. Daraus ergeben sich eine oder mehrere [AbuseIPDB-Kategorien](https://www.abuseipdb.com/categories):
 
 | Angriff | Kategorien |
 |---|---|
@@ -338,8 +350,9 @@ Jedes Event wird anhand von **Dienst** (`service`) und **Angriffsart** (`kind`) 
 
 - Bruteforce/Login-Versuche → **18** (Brute-Force)
 - Exploits → **15** (Hacking)
-- Scans, Probes und Unbekanntes → **14** (Port Scan)
-- plus dienstspezifisch: SSH → **22**, Telnet/IoT → **23**, HTTP → **21**
+- Scans und Probes → **14** (Port Scan)
+- Unbekannte Angriffsarten → **14** (Port Scan) + **15** (Hacking)
+- plus dienstspezifisch: SSH → **22**, Telnet/IoT/ADB/MQTT/UPnP → **23**, HTTP → **21**
 
 Schreibweisen werden vereinheitlicht, z. B. `MySQL`/`Redis`/`Postgres` → `db`, `https` → `http`, `brute_force`/`login_attempt` → `bruteforce`.
 
@@ -423,10 +436,3 @@ sudo rm /var/tmp/abuseipdb_seen.json /var/log/node64-abuseipdb.log
 
 Dieses Projekt ist ein Community-Projekt und steht in keiner offiziellen Verbindung zu ipv64.net oder AbuseIPDB.
 
----
-
-### Empfohlene GitHub-Topics
-
-Für gute Auffindbarkeit beim Repository unter **About → Topics** eintragen:
-
-`node64` · `honeypot64` · `ipv64` · `abuseipdb` · `honeypot` · `python`
