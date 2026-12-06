@@ -13,7 +13,7 @@ schützen davor, das API-Tageslimit von AbuseIPDB zu überschreiten.
 
 Es werden ausschließlich Module der Python-3-Standardbibliothek verwendet.
 
-Projekt:  https://github.com/<dein-user>/node64-to-abuseipdb
+Projekt:  https://github.com/oDerPaul/node64-to-abuseipdb
 Lizenz:   MIT
 """
 

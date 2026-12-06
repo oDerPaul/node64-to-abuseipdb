@@ -83,7 +83,7 @@ Zuerst das Projekt auf den Server holen:
 
 ```bash
 sudo apt install -y git
-git clone https://github.com/<dein-user>/node64-to-abuseipdb.git
+git clone https://github.com/oDerPaul/node64-to-abuseipdb.git
 cd node64-to-abuseipdb
 ```
 
